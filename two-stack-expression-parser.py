@@ -152,7 +152,9 @@ def evaluate(inputs_):
                     operators_stk[-1] = t
                 else:
                     break
-            # this operand cannot be use in current loop, thus we puhs it into the stack after handling operators
+            # we puts the new value into the stack after handling operators, for the reason that it cannot be use in current loop(but it might combine with unary ops above).
+            # why? cause it belong to the first operator in the stack, and that operator will not be consumed util we know what comes after it.
+            # technically, when the first operator has the highest precendence, we can consume it immediately, that is not how i implement it though.
             operands_stk.append(v)
 
         elif e == "(":
