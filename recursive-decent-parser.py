@@ -14,6 +14,32 @@ class Value(Node):
         return f"Value ${self.value}"
 
 
+class Symbol(Node):
+    def __init__(self, name):
+        self.name = name
+
+    def eval(self):
+        return globals()[self.name]
+
+    def __repr__(self):
+        return f"Symbol ${self.name}"
+
+
+class FuncCall(Node):
+    def __init__(self, func_sym):
+        self.name = func_sym
+        self.params = []
+
+    def eval(self):
+        return self.name.eval()(*[p.eval() for p in self.params])
+
+    def push_param(self, param_ast):
+        self.params.append(param_ast)
+
+    def __repr__(self):
+        return f"FuncCall {self.name}({len(self.params)} params)"
+
+
 class BinaryNode(Node):
     def set_operands(self, left_opr, right_opr):
         self.left_opr = left_opr
@@ -74,13 +100,13 @@ class Parser:
         return self.parse_addsub()
 
     def parse_muldiv(self):
-        # muldiv: value ([*/] value)*
-        ast = self.parse_value()
+        # muldiv: funcall ([*/] funcall)*
+        ast = self.parse_call()
         input = self.peek()
         while input == "/" or input == "*":
             self.consume()
 
-            if right_ast := self.parse_value():
+            if right_ast := self.parse_call():
                 if input == "/":
                     muldiv_ast = Div()
                 elif input == "*":
@@ -112,19 +138,19 @@ class Parser:
                 addsub_ast.set_operands(ast, right_ast)
                 ast = addsub_ast
             else:
-                raise ValueError("expect operand after '{input}'")
+                raise ValueError(f"expect operand after '{input}'")
 
             input = self.peek()
 
         return ast
 
     def parse_unary(self):
-        # unary: [+-] value
+        # unary: [+-] funcall
         input = self.peek()
         if input != "+" and input != "-":
             return None
         self.consume()
-        if right_ast := self.parse_value():
+        if right_ast := self.parse_call():
             if input == "-":
                 ast = Negate()
                 ast.set_operands(right_ast)
@@ -136,8 +162,38 @@ class Parser:
 
         raise ValueError(f"expect operand after '{input}'")
 
+    def parse_call(self):
+        # value ('(' (expr ','?)* ')')*
+        ast = self.parse_value()
+        if ast is None:
+            return None
+
+        while self.peek() == "(":
+            self.consume()
+            ast = FuncCall(ast)
+            while param_ast := self.parse_expr():
+                ast.push_param(param_ast)
+                if self.peek() != ",":
+                    break
+                self.consume()
+
+            if self.peek() != ")":
+                raise ValueError(
+                    f"expected ')' at the end of at the end of parameter list"
+                )
+            self.consume()
+
+        return ast
+
+    def parse_symbol(self):
+        input = self.peek()
+        if isinstance(input, str) and input.isidentifier():
+            self.consume()
+            return Symbol(input)
+        return None
+
     def parse_value(self):
-        # value: num | (expr) | unary
+        # value: num | '(' expr ')' | unary | sym
         input = self.peek()
 
         if type(input) in [int, float]:
@@ -154,10 +210,7 @@ class Parser:
             self.consume()
             return sub_expr
 
-        elif ast := self.parse_unary():
-            return ast
-
-        return None
+        return self.parse_unary() or self.parse_symbol()
 
 
 if __name__ == "__main__":
@@ -165,16 +218,35 @@ if __name__ == "__main__":
     import re
 
     def tokenize(expr):
-        tokens = re.findall(r"\d+\.?\d*|[()+\-*/]", expr)
+        tokens = re.findall(r"\d+\.?\d*|[a-zA-Z_]\w*|[(),+\-*/]", expr)
         return [float(t) if "." in t else int(t) if t.isdigit() else t for t in tokens]
 
-    ps = Parser(tokenize("2 * -3"))
+    var1 = 1
+    var2 = 2
+    var3 = 3
+
+    def mymin(*a):
+        return min(*a)
+
+    def mymax(*a):
+        return max(*a)
+
+    def get_myfunc(a):
+        if a == 1:
+            return mymin
+        else:
+            return mymax
+
+    def get_get_myfunc():
+        return get_myfunc
+
+    ps = Parser(tokenize("get_get_myfunc()(mymin(1, var2))(1,2)"))
     v = ps.parse_expr()
     print(v.eval())
 
     test_cases = [
-        "42",
-        "1.5",
+        "42 + (get_myfunc(var1))(1, 2, mymin(1, (mymax)(1, 2+1*3)) * 10)",
+        "1.5 + (get_myfunc(1))(1, 2)",
         "1 + 2",
         "5 - 2",
         "3 * 4",
