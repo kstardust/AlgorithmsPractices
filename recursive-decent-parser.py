@@ -100,13 +100,13 @@ class Parser:
         return self.parse_addsub()
 
     def parse_muldiv(self):
-        # muldiv: funcall ([*/] funcall)*
-        ast = self.parse_call()
+        # muldiv: unary ( ('*' | '/') unary)*
+        ast = self.parse_unary()
         input = self.peek()
         while input == "/" or input == "*":
             self.consume()
 
-            if right_ast := self.parse_call():
+            if right_ast := self.parse_unary():
                 if input == "/":
                     muldiv_ast = Div()
                 elif input == "*":
@@ -120,7 +120,7 @@ class Parser:
         return ast
 
     def parse_addsub(self):
-        # addsub: muldiv ([+-] muldiv)*
+        # addsub: muldiv ( ('+' | '-') muldiv)*
         ast = self.parse_muldiv()
         if ast is None:
             return None
@@ -145,25 +145,27 @@ class Parser:
         return ast
 
     def parse_unary(self):
-        # unary: [+-] funcall
+        # unary: ('+' | '-') unary | funcall
         input = self.peek()
-        if input != "+" and input != "-":
-            return None
-        self.consume()
-        if right_ast := self.parse_call():
-            if input == "-":
-                ast = Negate()
-                ast.set_operands(right_ast)
-            elif input == "+":
-                ast = Positive()
-                ast.set_operands(right_ast)
 
-            return ast
+        if input == "+" or input == "-":
+            self.consume()
+            if input == "+":
+                unary_ast = Positive()
+            elif input == "-":
+                unary_ast = Negate()
 
-        raise ValueError(f"expect operand after '{input}'")
+            right_ast = self.parse_unary()
+            if right_ast is None:
+                raise ValueError(f"expect operand after '{input}'")
+
+            unary_ast.set_operands(right_ast)
+            return unary_ast
+
+        return self.parse_call()
 
     def parse_call(self):
-        # value ('(' (expr ','?)* ')')*
+        # funcall: value ('(' (expr ','?)* ')')*
         ast = self.parse_value()
         if ast is None:
             return None
@@ -193,7 +195,7 @@ class Parser:
         return None
 
     def parse_value(self):
-        # value: num | '(' expr ')' | unary | sym
+        # value: num | '(' expr ')' | sym
         input = self.peek()
 
         if type(input) in [int, float]:
@@ -210,7 +212,7 @@ class Parser:
             self.consume()
             return sub_expr
 
-        return self.parse_unary() or self.parse_symbol()
+        return self.parse_symbol()
 
 
 if __name__ == "__main__":
